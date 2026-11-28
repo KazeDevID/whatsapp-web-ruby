@@ -12,6 +12,7 @@ require_relative "whatsapp_web_ruby/builders/button"
 require_relative "whatsapp_web_ruby/builders/carousel"
 require_relative "whatsapp_web_ruby/builders/flow_builder"
 require_relative "whatsapp_web_ruby/builders/ai_rich"
+require_relative "whatsapp_web_ruby/builders/proto_builder"
 require_relative "whatsapp_web_ruby/transport/meta_cloud_adapter"
 require_relative "whatsapp_web_ruby/transport/bridge_adapter"
 require_relative "whatsapp_web_ruby/transport/memory_adapter"
@@ -27,6 +28,8 @@ module WhatsappWebRuby
   FlowBuilder = Builders::FlowBuilder
   AIRich = Builders::AIRich
   Rich = Builders::AIRich
+  ProtoBuilder = Builders::ProtoBuilder
+  Proto = Builders::ProtoBuilder
   NewsletterHelper = Utils::NewsletterHelper
 
   class << self
@@ -70,6 +73,10 @@ module WhatsappWebRuby
 
     def serialize_message(msg)
       Utils::CloudApi.serialize_message(msg)
+    end
+
+    def encode_buffer(bytes)
+      { __type: "Buffer", data: [bytes.to_s].pack("m0") }
     end
   end
 end

@@ -293,30 +293,38 @@ module WhatsappWebRuby
           contextInfo: @_context_info
         }.compact
 
-        payload = @_extra_payload.merge(
-          viewOnceMessage: {
-            message: {
-              messageContextInfo: {
-                deviceListMetadata: {},
-                deviceListMetadataVersion: 2
-              },
-              interactiveMessage: interactive_msg
+        payload = apply_proto_extensions(
+          @_extra_payload.merge(
+            viewOnceMessage: {
+              message: {
+                messageContextInfo: {
+                  deviceListMetadata: {},
+                  deviceListMetadataVersion: 2
+                },
+                interactiveMessage: interactive_msg
+              }
             }
-          }
+          )
         )
-
         jid ? { jid: Utils::Jid.to_jid(jid), message: payload } : payload
       end
 
       def send(jid, options = {})
         raise ConfigurationError, "Socket client is required to send message" unless @client
 
-        if @client.respond_to?(:send_interactive) && @_extra_payload.empty?
+        if @_raw_proto && @client.respond_to?(:send_proto)
+          built = build(nil, options)
+          built.delete(:rawProto)
+          return @client.send_proto(jid, built, options)
+        end
+
+        if @client.respond_to?(:send_interactive) && @_extra_payload.empty? && @_proto_overrides.empty? && @_wrap_mode.nil?
           content = {
             title: @_title.empty? ? nil : @_title,
             subtitle: @_subtitle.empty? ? nil : @_subtitle,
             body: @_body,
             footer: @_footer.empty? ? nil : @_footer,
+            contextInfo: @_context_info,
             buttons: @buttons.dup
           }.compact
           content[@media_type] = @media_data if @media_type && @media_data

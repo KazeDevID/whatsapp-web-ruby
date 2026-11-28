@@ -268,23 +268,31 @@ module WhatsappWebRuby
 
       def build(jid = nil, _options = {})
         unified_json = JSON.generate({ response_id: SecureRandom.uuid, sections: @sections })
-        payload = @_extra_payload.merge(
-          botForwardedMessage: {
-            message: {
-              richResponseMessage: {
-                messageType: 1,
-                submessages: @submessages,
-                unifiedResponse: { data: [unified_json].pack("m0") },
-                contextInfo: @_context_info || {}
+        payload = apply_proto_extensions(
+          @_extra_payload.merge(
+            botForwardedMessage: {
+              message: {
+                richResponseMessage: {
+                  messageType: 1,
+                  submessages: @submessages,
+                  unifiedResponse: { data: [unified_json].pack("m0") },
+                  contextInfo: @_context_info || {}
+                }
               }
             }
-          }
+          )
         )
         jid ? { jid: Utils::Jid.to_jid(jid), message: payload } : payload
       end
 
       def send(jid, options = {})
         raise ConfigurationError, "Socket client is required to send message" unless @client
+
+        if @_raw_proto && @client.respond_to?(:send_proto)
+          built = build(nil, options)
+          built.delete(:rawProto)
+          return @client.send_proto(jid, built, options)
+        end
 
         @client.send_message(jid, build(nil, options), options)
       end

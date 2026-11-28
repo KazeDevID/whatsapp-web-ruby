@@ -1,17 +1,19 @@
 # frozen_string_literal: true
 
+require "json"
 require "securerandom"
 
 module WhatsappWebRuby
   module Transport
     # In-memory test and dry-run adapter for offline automation verification.
     class MemoryAdapter
-      attr_reader :sent_messages, :presence_updates, :queries
+      attr_reader :sent_messages, :presence_updates, :queries, :sessions
 
       def initialize
         @sent_messages = []
         @presence_updates = []
         @queries = []
+        @sessions = {}
         @connected = false
         @emitter = nil
       end
@@ -42,6 +44,32 @@ module WhatsappWebRuby
         }
         @sent_messages << record
         { "key" => { "remoteJid" => jid, "id" => record[:id], "fromMe" => true }, "status" => "sent" }
+      end
+
+      def send_proto(jid, proto_message, options = {})
+        record = {
+          id: "MSG_#{SecureRandom.hex(8).upcase}",
+          jid: jid,
+          content: proto_message,
+          proto: true,
+          options: options,
+          timestamp: Time.now.to_i
+        }
+        @sent_messages << record
+        { "key" => { "remoteJid" => jid, "id" => record[:id], "fromMe" => true }, "message" => proto_message, "status" => "sent" }
+      end
+
+      def relay_message(jid, proto_message, options = {})
+        send_proto(jid, proto_message, options.merge(relayed: true))
+      end
+
+      def encode_proto(proto_message)
+        json = JSON.generate(proto_message)
+        { "base64" => [json].pack("m0"), "byteLength" => json.bytesize }
+      end
+
+      def decode_proto(base64_payload)
+        JSON.parse(base64_payload.to_s.unpack1("m0"))
       end
 
       def send_interactive(jid, content, options = {})
@@ -86,6 +114,40 @@ module WhatsappWebRuby
       def query(node)
         @queries << node
         { "status" => "ok", "node" => node }
+      end
+
+      def signal_health
+        {
+          "healthy" => @connected,
+          "engine" => "signal-wwr",
+          "mode" => "memory",
+          "sessionsCount" => @sessions.size
+        }
+      end
+
+      def validate_session(jid)
+        exists = @sessions.key?(jid.to_s)
+        { "exists" => exists, "reason" => exists ? nil : "no session" }.compact
+      end
+
+      def repair_session(jid)
+        @sessions.delete(jid.to_s)
+        { "repaired" => true, "clearedJids" => [jid.to_s] }
+      end
+
+      def delete_session(*jids)
+        list = jids.flatten.map(&:to_s)
+        list.each { |j| @sessions.delete(j) }
+        { "deleted" => true, "jids" => list }
+      end
+
+      def migrate_session(from_jid, to_jid)
+        if @sessions.key?(from_jid.to_s)
+          @sessions[to_jid.to_s] = @sessions.delete(from_jid.to_s)
+          { "migrated" => 1, "skipped" => 0, "total" => 1 }
+        else
+          { "migrated" => 0, "skipped" => 1, "total" => 1 }
+        end
       end
 
       def logout

@@ -5,7 +5,7 @@ WhatsApp Bot & Automation Library for Ruby (`>= 3.0`) with Multi-Device Signal E
 ## Features
 
 - **Dual Stable Transport Architecture**:
-  - `:bridge` mode — Connects to the bundled `baileys-rec` Multi-Device Signal E2EE Node.js worker over resilient NDJSON JSON-RPC with automatic reconnect, QR / 8-digit Pairing Code, and multi-file auth state.
+  - `:bridge` mode — Connects to the bundled `baileys-rec` + [`signal-wwr`](https://github.com/KazeDevID/signal-wwr) Multi-Device Signal E2EE Node.js worker over resilient NDJSON JSON-RPC with canonical PN/LID mutex locks, auto-healing session stabilization, QR / 8-digit Pairing Code, and multi-file auth state.
   - `:cloud_api` mode — Pure-Ruby `Net::HTTP` client for Meta WhatsApp Business Cloud API `v21.0` with automatic `429`/`5xx` exponential backoff retries and detailed error diagnostics.
   - `:memory` mode — Deterministic in-memory adapter for unit tests and dry-run payload verification.
 - **Interactive Builders**:
@@ -69,6 +69,32 @@ sock.connect
 
 # Optional Pairing Code instead of QR:
 # puts sock.request_pairing_code("6281234567890")
+```
+
+## Unrestricted Proto & Signal Stabilization (`signal-wwr`)
+
+```ruby
+# Build and send any WAProto.Message payload freely
+sock.proto_builder
+    .extended_text("Pesan proto bebas dengan mention & quote")
+    .mention("6281234567890")
+    .set_forwarded(score: 3)
+    .as_ephemeral(expiration: 86_400)
+    .send("6281234567890")
+
+# Or pass raw WAProto.Message hashes directly via send_proto / relay_message
+sock.send_proto("6281234567890", {
+  pollCreationMessageV3: {
+    name: "Pilih fitur",
+    selectableOptionsCount: 1,
+    options: [{ optionName: "Proto" }, { optionName: "Signal WWR" }]
+  }
+})
+
+# Inspect Signal health & repair broken sessions powered by signal-wwr
+puts sock.signal_health
+sock.validate_session("6281234567890")
+sock.repair_session("6281234567890")
 ```
 
 ## Rate-Limited Automation Dispatcher

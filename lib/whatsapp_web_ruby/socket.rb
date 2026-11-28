@@ -31,15 +31,59 @@ module WhatsappWebRuby
       @adapter.connected?
     end
 
+    def proto_builder(initial_proto = {})
+      Builders::ProtoBuilder.new(self, initial_proto)
+    end
+
     def send_message(jid, content, options = {})
+      if content.is_a?(Builders::ProtoBuilder)
+        return send_proto(jid, content.build(nil, options), options)
+      end
+
       target_jid = Utils::Jid.to_jid(jid)
       payload = normalize_outgoing_content(content)
-
       res = with_retry do
         @adapter.send_message(target_jid, payload, options)
       end
       record_sent_id(res)
       res
+    end
+
+    def send_proto(jid, proto_message, options = {})
+      target_jid = Utils::Jid.to_jid(jid)
+      payload = proto_message.respond_to?(:build) && !proto_message.is_a?(Hash) ? proto_message.build : proto_message
+      res = if @adapter.respond_to?(:send_proto)
+              with_retry { @adapter.send_proto(target_jid, payload, options) }
+            else
+              send_message(target_jid, payload, options)
+            end
+      record_sent_id(res)
+      res
+    end
+
+    def relay_message(jid, proto_message, options = {})
+      target_jid = Utils::Jid.to_jid(jid)
+      payload = proto_message.respond_to?(:build) && !proto_message.is_a?(Hash) ? proto_message.build : proto_message
+      res = if @adapter.respond_to?(:relay_message)
+              with_retry { @adapter.relay_message(target_jid, payload, options) }
+            else
+              send_proto(target_jid, payload, options)
+            end
+      record_sent_id(res)
+      res
+    end
+
+    def encode_proto(proto_message)
+      raise ConfigurationError, "encode_proto requires :bridge or :memory mode" unless @adapter.respond_to?(:encode_proto)
+
+      payload = proto_message.respond_to?(:build) && !proto_message.is_a?(Hash) ? proto_message.build : proto_message
+      @adapter.encode_proto(payload)
+    end
+
+    def decode_proto(base64_payload)
+      raise ConfigurationError, "decode_proto requires :bridge or :memory mode" unless @adapter.respond_to?(:decode_proto)
+
+      @adapter.decode_proto(base64_payload)
     end
 
     def send_interactive(jid, content, options = {})
@@ -68,6 +112,7 @@ module WhatsappWebRuby
     def request_pairing_code(phone_number, custom_code = nil)
       clean = Utils::Jid.sanitize_whatsapp_number(phone_number)
       raise ValidationError, "Valid phone number is required for pairing code" if clean.empty?
+
       unless @adapter.respond_to?(:request_pairing_code)
         raise ConfigurationError, "Pairing code is only supported in :bridge or :memory mode"
       end
@@ -111,6 +156,37 @@ module WhatsappWebRuby
       raise ConfigurationError, "Direct IQ query not supported by #{@mode} adapter" unless @adapter.respond_to?(:query)
 
       @adapter.query(node)
+    end
+
+    def signal_health
+      raise ConfigurationError, "signal_health requires :bridge or :memory mode" unless @adapter.respond_to?(:signal_health)
+
+      @adapter.signal_health
+    end
+
+    def validate_session(jid)
+      raise ConfigurationError, "validate_session requires :bridge or :memory mode" unless @adapter.respond_to?(:validate_session)
+
+      @adapter.validate_session(Utils::Jid.to_jid(jid))
+    end
+
+    def repair_session(jid)
+      raise ConfigurationError, "repair_session requires :bridge or :memory mode" unless @adapter.respond_to?(:repair_session)
+
+      @adapter.repair_session(Utils::Jid.to_jid(jid))
+    end
+
+    def delete_session(*jids)
+      raise ConfigurationError, "delete_session requires :bridge or :memory mode" unless @adapter.respond_to?(:delete_session)
+
+      normalized = jids.flatten.map { |j| Utils::Jid.to_jid(j) }
+      @adapter.delete_session(*normalized)
+    end
+
+    def migrate_session(from_jid, to_jid)
+      raise ConfigurationError, "migrate_session requires :bridge or :memory mode" unless @adapter.respond_to?(:migrate_session)
+
+      @adapter.migrate_session(Utils::Jid.to_jid(from_jid), Utils::Jid.to_jid(to_jid))
     end
 
     def logout
@@ -160,6 +236,7 @@ module WhatsappWebRuby
       if content.respond_to?(:build) && !content.is_a?(Hash)
         return content.build
       end
+
       if content.is_a?(Hash) && content[:messaging_product] == "whatsapp" && @mode != :cloud_api
         return Utils::CloudApi.from_cloud_api_message(content)
       end

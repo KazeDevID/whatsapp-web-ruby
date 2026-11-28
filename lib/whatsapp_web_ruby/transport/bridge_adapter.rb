@@ -6,7 +6,7 @@ require "securerandom"
 
 module WhatsappWebRuby
   module Transport
-    # Resilient JSON-RPC NDJSON Bridge to the `baileys-rec` Multi-Device engine.
+    # Resilient JSON-RPC NDJSON Bridge to the `baileys-rec` + `signal-wwr` Multi-Device engine.
     # Manages process lifecycle, correlated RPC calls, timeouts, and event streaming.
     class BridgeAdapter
       DEFAULT_WORKER_PATH = File.expand_path("../bridge/worker.mjs", __dir__)
@@ -19,8 +19,7 @@ module WhatsappWebRuby
         @timeout = timeout
         @auto_restart = auto_restart
         @print_qr_in_terminal = print_qr_in_terminal
-        @browser = browser || ["WhatsappWebRubyRuby", "Chrome", "1.6.0"]
-
+        @browser = browser || ["WhatsappWebRuby", "Chrome", "1.7.0"]
         @mutex = Mutex.new
         @write_mutex = Mutex.new
         @pending = {}
@@ -64,6 +63,22 @@ module WhatsappWebRuby
 
       def send_message(jid, content, options = {})
         rpc("sendMessage", { jid: jid, content: content, options: options })
+      end
+
+      def send_proto(jid, proto_message, options = {})
+        rpc("sendProto", { jid: jid, proto: proto_message, options: options })
+      end
+
+      def relay_message(jid, proto_message, options = {})
+        rpc("relayMessage", { jid: jid, message: proto_message, options: options })
+      end
+
+      def encode_proto(proto_message)
+        rpc("encodeProto", { proto: proto_message })
+      end
+
+      def decode_proto(base64_payload)
+        rpc("decodeProto", { base64: base64_payload })
       end
 
       def send_interactive(jid, content, options = {})
@@ -118,6 +133,26 @@ module WhatsappWebRuby
         rpc("query", { node: node })
       end
 
+      def signal_health
+        rpc("signalHealth", {})
+      end
+
+      def validate_session(jid)
+        rpc("validateSession", { jid: jid })
+      end
+
+      def repair_session(jid)
+        rpc("repairSession", { jid: jid })
+      end
+
+      def delete_session(*jids)
+        rpc("deleteSession", { jids: jids.flatten })
+      end
+
+      def migrate_session(from_jid, to_jid)
+        rpc("migrateSession", { fromJid: from_jid, toJid: to_jid })
+      end
+
       def logout
         rpc("logout", {})
       end
@@ -127,7 +162,6 @@ module WhatsappWebRuby
 
         id = SecureRandom.uuid
         queue = Queue.new
-
         @mutex.synchronize { @pending[id] = queue }
 
         frame = JSON.generate({ id: id, method: method, params: params })
@@ -165,7 +199,6 @@ module WhatsappWebRuby
         @stderr = stderr
         @wait_thread = wait_thr
         @running = true
-
         @reader_thread = Thread.new { read_stdout_loop(stdout) }
         @stderr_thread = Thread.new { read_stderr_loop(stderr) }
       end
@@ -194,9 +227,10 @@ module WhatsappWebRuby
         bridge_dir = File.dirname(@worker_path)
         pkg_json = File.join(bridge_dir, "package.json")
         baileys_dir = File.join(bridge_dir, "node_modules", "baileys-rec")
-        return unless File.exist?(pkg_json) && !File.directory?(baileys_dir)
+        signal_dir = File.join(bridge_dir, "node_modules", "signal-wwr")
+        return unless File.exist?(pkg_json) && (!File.directory?(baileys_dir) || !File.directory?(signal_dir))
 
-        warn "[WhatsappWebRuby::Bridge] Installing Node.js bridge dependencies in #{bridge_dir}..."
+        warn "[WhatsappWebRuby::Bridge] Installing Node.js bridge & signal-wwr dependencies in #{bridge_dir}..."
         ok = system("npm", "install", "--omit=dev", "--no-bin-links", "--no-audit", "--no-fund", chdir: bridge_dir)
         return if ok
 
