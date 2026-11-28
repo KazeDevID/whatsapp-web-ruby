@@ -7,7 +7,6 @@ Gem::Specification.new do |spec|
   spec.version = WhatsappWebRuby::VERSION
   spec.authors = ["KazeDevID"]
   spec.email = ["mkzstyle31@gmail.com"]
-
   spec.summary = "WhatsApp Bot & Automation Library for Ruby (Multi-Device, Interactive Buttons, Carousels, Flows v3.1, AI Rich & Meta Cloud API)."
   spec.description = <<~DESC
     whatsapp-web-ruby brings the full WhatsApp Multi-Device and interactive message suite
@@ -28,4 +27,7 @@ Gem::Specification.new do |spec|
   spec.bindir = "bin"
   spec.executables = ["whatsapp-web-ruby"]
   spec.require_paths = ["lib"]
+
+  spec.add_development_dependency "rake", ">= 13.0"
+  spec.add_development_dependency "minitest", ">= 5.0"
 end
