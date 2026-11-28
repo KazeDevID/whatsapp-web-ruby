@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "tmpdir"
 require_relative "test_helper"
 
 class PairingSocketTest < Minitest::Test
@@ -22,7 +23,7 @@ class PairingSocketTest < Minitest::Test
   end
 
   def test_bridge_socket_disconnect_requires_connect_before_pairing_and_delivers_shutdown
-    dir = File.join("/tmp", "whatsapp_web_ruby_pair_test_#{Process.pid}_#{rand(10_000)}")
+    dir = File.join(Dir.tmpdir, "whatsapp_web_ruby_pair_test_#{Process.pid}_#{rand(10_000)}")
     FileUtils.mkdir_p(dir)
     shutdown_marker = File.join(dir, "shutdown.ok")
     mock_worker = File.join(dir, "mock_pairing_worker.mjs")

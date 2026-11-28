@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "tmpdir"
 require_relative "test_helper"
 
 class AutomationTest < Minitest::Test
@@ -63,7 +64,7 @@ class AutomationTest < Minitest::Test
   end
 
   def test_multi_file_auth_state_persistence
-    dir = File.join("/tmp", "whatsapp_web_ruby_auth_test_#{Process.pid}")
+    dir = File.join(Dir.tmpdir, "whatsapp_web_ruby_auth_test_#{Process.pid}")
     state = WhatsappWebRuby.use_multi_file_auth_state(dir)
     state.save_creds({ "me" => { "id" => "628123@s.whatsapp.net" } })
     state.set_keys("session" => { "1" => { "key" => "abc" } })
@@ -75,7 +76,7 @@ class AutomationTest < Minitest::Test
   end
 
   def test_bridge_adapter_event_listener_can_call_rpc_without_deadlock
-    dir = File.join("/tmp", "whatsapp_web_ruby_bridge_test_#{Process.pid}_#{rand(10_000)}")
+    dir = File.join(Dir.tmpdir, "whatsapp_web_ruby_bridge_test_#{Process.pid}_#{rand(10_000)}")
     FileUtils.mkdir_p(dir)
     mock_worker = File.join(dir, "mock_worker.mjs")
     File.write(mock_worker, <<~JS)
