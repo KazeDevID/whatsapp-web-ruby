@@ -10,6 +10,9 @@ module WhatsappWebRuby
     # Manages process lifecycle, correlated RPC calls, timeouts, and event streaming.
     class BridgeAdapter
       DEFAULT_WORKER_PATH = File.expand_path("../bridge/worker.mjs", __dir__)
+      DEFAULT_BROWSER = ["Ubuntu", "Chrome", "22.04.4"].freeze
+
+      attr_reader :browser
 
       def initialize(auth_folder: "./auth_info", node_bin: "node", worker_path: DEFAULT_WORKER_PATH,
                      timeout: 30, auto_restart: true, print_qr_in_terminal: false, browser: nil)
@@ -19,42 +22,59 @@ module WhatsappWebRuby
         @timeout = timeout
         @auto_restart = auto_restart
         @print_qr_in_terminal = print_qr_in_terminal
-        @browser = browser || ["WhatsappWebRuby", "Chrome", "1.7.0"]
+        @browser = browser || DEFAULT_BROWSER.dup
+
         @mutex = Mutex.new
         @write_mutex = Mutex.new
+        @exit_mutex = Mutex.new
         @pending = {}
         @event_queue = Queue.new
         @event_thread = nil
         @emitter = nil
         @stdin = nil
+        @stdout = nil
+        @stderr = nil
         @wait_thread = nil
         @reader_thread = nil
+        @stderr_thread = nil
         @running = false
         @connected = false
+        @disconnecting = false
+        @last_init_params = nil
       end
 
       def connect(emitter)
+        prev_auto_restart = @auto_restart
+        disconnect if running?
+        @auto_restart = prev_auto_restart
+        @disconnecting = false
         @emitter = emitter
-        spawn_worker!
-        rpc("init", {
+        @last_init_params = {
           authFolder: @auth_folder,
           printQRInTerminal: @print_qr_in_terminal,
           browser: @browser
-        })
+        }
+        spawn_worker!
+        rpc("init", @last_init_params, timeout: [@timeout, 45].max)
       end
 
       def disconnect
         @auto_restart = false
-        @running = false
-        @connected = false
+        @disconnecting = true
         begin
-          rpc("shutdown", {}) if @stdin && !@stdin.closed?
+          rpc("shutdown", {}, timeout: 3) if running?
         rescue StandardError
           nil
         end
+        @running = false
+        @connected = false
         @event_queue.push(nil)
         @event_thread&.join(1)
         cleanup_streams
+      end
+
+      def running?
+        @running && @stdin && !@stdin.closed?
       end
 
       def connected?
@@ -86,7 +106,7 @@ module WhatsappWebRuby
       end
 
       def request_pairing_code(phone_number, custom_code = nil)
-        rpc("requestPairingCode", { phoneNumber: phone_number, customCode: custom_code })
+        rpc("requestPairingCode", { phoneNumber: phone_number, customCode: custom_code }, timeout: [@timeout, 45].max)
       end
 
       def send_presence_update(type, jid)
@@ -157,11 +177,12 @@ module WhatsappWebRuby
         rpc("logout", {})
       end
 
-      def rpc(method, params = {})
-        raise ConnectionError, "Bridge worker is not running" unless @running && @stdin && !@stdin.closed?
+      def rpc(method, params = {}, timeout: @timeout)
+        raise ConnectionError, "Bridge worker is not running" unless running?
 
         id = SecureRandom.uuid
         queue = Queue.new
+
         @mutex.synchronize { @pending[id] = queue }
 
         frame = JSON.generate({ id: id, method: method, params: params })
@@ -170,10 +191,10 @@ module WhatsappWebRuby
           @stdin.flush
         end
 
-        response = pop_with_timeout(queue, @timeout)
+        response = pop_with_timeout(queue, timeout)
         if response.nil?
           @mutex.synchronize { @pending.delete(id) }
-          raise TimeoutError, "Bridge RPC '#{method}' timed out after #{@timeout}s"
+          raise TimeoutError, "Bridge RPC '#{method}' timed out after #{timeout}s"
         end
 
         if response["error"]
@@ -193,12 +214,14 @@ module WhatsappWebRuby
 
         ensure_bridge_dependencies!
         ensure_event_thread!
+
         stdin, stdout, stderr, wait_thr = Open3.popen3(@node_bin, @worker_path)
         @stdin = stdin
         @stdout = stdout
         @stderr = stderr
         @wait_thread = wait_thr
         @running = true
+
         @reader_thread = Thread.new { read_stdout_loop(stdout) }
         @stderr_thread = Thread.new { read_stderr_loop(stderr) }
       end
@@ -260,7 +283,7 @@ module WhatsappWebRuby
       rescue IOError, Errno::EBADF
         nil
       ensure
-        handle_worker_exit
+        handle_worker_exit(stdout)
       end
 
       def read_stderr_loop(stderr)
@@ -279,21 +302,33 @@ module WhatsappWebRuby
         @event_queue.push([sym, data])
       end
 
-      def handle_worker_exit
-        @running = false
-        @connected = false
-        @mutex.synchronize do
-          @pending.each_value { |q| q.push({ "error" => { "message" => "Bridge worker exited" } }) }
-          @pending.clear
+      def handle_worker_exit(exited_stdout = nil)
+        should_restart = false
+        @exit_mutex.synchronize do
+          return if exited_stdout && @stdout && exited_stdout != @stdout
+
+          @running = false
+          @connected = false
+          @mutex.synchronize do
+            @pending.each_value { |q| q.push({ "error" => { "message" => "Bridge worker exited" } }) }
+            @pending.clear
+          end
+          cleanup_streams
+          should_restart = !@disconnecting && @auto_restart && !@emitter.nil?
         end
 
-        return unless @auto_restart && @emitter
+        return unless should_restart
 
-        @event_queue.push([:connection_update, { "connection" => "close", "restarting" => true }])
-        sleep 2
-        spawn_worker!
-      rescue StandardError => e
-        @event_queue.push([:connection_update, { "connection" => "close", "error" => e.message }])
+        Thread.new do
+          @event_queue.push([:connection_update, { "connection" => "close", "restarting" => true }])
+          sleep 2
+          next if @disconnecting || !@auto_restart
+
+          spawn_worker!
+          rpc("init", @last_init_params, timeout: [@timeout, 45].max) if @last_init_params
+        rescue StandardError => e
+          @event_queue.push([:connection_update, { "connection" => "close", "error" => e.message }])
+        end
       end
 
       def cleanup_streams
@@ -302,6 +337,9 @@ module WhatsappWebRuby
         rescue StandardError
           nil
         end
+        @wait_thread&.join(1)
+      rescue StandardError
+        nil
       end
 
       def pop_with_timeout(queue, timeout_sec)

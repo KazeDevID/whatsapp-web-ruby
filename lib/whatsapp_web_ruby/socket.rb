@@ -111,13 +111,25 @@ module WhatsappWebRuby
 
     def request_pairing_code(phone_number, custom_code = nil)
       clean = Utils::Jid.sanitize_whatsapp_number(phone_number)
-      raise ValidationError, "Valid phone number is required for pairing code" if clean.empty?
+      if clean.empty? || clean.length < 7 || clean.length > 15
+        raise ValidationError, "Valid phone number (7-15 digits with country code) is required for pairing code"
+      end
+
+      code_str = custom_code&.to_s&.strip
+      code_str = nil if code_str&.empty?
+      if code_str && code_str.length != 8
+        raise ValidationError, "Custom pairing code must be exactly 8 characters"
+      end
 
       unless @adapter.respond_to?(:request_pairing_code)
         raise ConfigurationError, "Pairing code is only supported in :bridge or :memory mode"
       end
 
-      @adapter.request_pairing_code(clean, custom_code)
+      if @adapter.respond_to?(:running?) && !@adapter.running?
+        raise ConnectionError, "Socket is not connected. Call sock.connect before requesting a pairing code"
+      end
+
+      @adapter.request_pairing_code(clean, code_str)
     end
 
     def send_presence_update(type, jid)
