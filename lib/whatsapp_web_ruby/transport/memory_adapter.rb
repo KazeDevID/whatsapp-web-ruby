@@ -77,8 +77,13 @@ module WhatsappWebRuby
       end
 
       def request_pairing_code(phone_number, custom_code = nil)
-        code = custom_code || format("%04d-%04d", rand(1000..9999), rand(1000..9999))
-        { "phoneNumber" => Utils::Jid.sanitize_whatsapp_number(phone_number), "code" => code }
+        normalized_custom = Utils::Jid.normalize_pairing_code(custom_code)
+        code = normalized_custom || format("%04d-%04d", rand(1000..9999), rand(1000..9999))
+        {
+          "phoneNumber" => Utils::Jid.sanitize_whatsapp_number(phone_number),
+          "code" => code,
+          "custom" => !normalized_custom.nil?
+        }
       end
 
       def send_presence_update(type, jid)

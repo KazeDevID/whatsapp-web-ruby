@@ -47,6 +47,21 @@ class WebhookServerTest < Minitest::Test
     assert_equal "200", ok_res.code
     assert_equal 1, sock.adapter.sent_messages.size
     assert_equal "6281234567890@s.whatsapp.net", sock.adapter.sent_messages.first[:jid]
+
+    # Custom pairing code endpoint
+    p_uri = URI("http://127.0.0.1:#{port}/v1/session/pairing-code")
+    p_req = Net::HTTP::Post.new(p_uri, {
+      "Content-Type" => "application/json",
+      "Authorization" => "Bearer secret-key-123"
+    })
+    p_req.body = JSON.generate({ phone_number: "081234567890", custom_code: "kaze-2026" })
+    p_res = Net::HTTP.start(p_uri.host, p_uri.port) { |h| h.request(p_req) }
+    assert_equal "200", p_res.code
+    p_json = JSON.parse(p_res.body)
+    assert_equal true, p_json["ok"]
+    assert_equal "6281234567890", p_json.dig("data", "phoneNumber")
+    assert_equal "KAZE2026", p_json.dig("data", "code")
+    assert_equal true, p_json.dig("data", "custom")
   ensure
     server&.stop
   end

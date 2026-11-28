@@ -23,6 +23,23 @@ module WhatsappWebRuby
         clean
       end
 
+      # Normalizes and validates an optional custom 8-character WhatsApp pairing code.
+      # Strips whitespace and hyphens (e.g. "kaze-2026" -> "KAZE2026"), uppercases,
+      # and ensures the result is exactly 8 ASCII alphanumeric characters (A-Z, 0-9).
+      def normalize_pairing_code(custom_code)
+        return nil if custom_code.nil?
+
+        str = custom_code.to_s.strip
+        return nil if str.empty?
+
+        normalized = str.gsub(/[\s-]+/, "").upcase
+        unless normalized.match?(/\A[A-Z0-9]{8}\z/)
+          raise ValidationError, "Custom pairing code must be exactly 8 alphanumeric characters (A-Z, 0-9)"
+        end
+
+        normalized
+      end
+
       # Converts a raw phone number or JID into a valid WhatsApp JID.
       def to_jid(input, server: S_WHATSAPP_NET)
         str = input.to_s.strip

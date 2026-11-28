@@ -201,8 +201,11 @@ module WhatsappWebRuby
           end
         when "/v1/session/pairing-code"
           handle_authenticated(method, headers, raw_body, res) do |body|
-            phone = body.fetch("phone_number") { raise ValidationError, "'phone_number' is required" }
-            result = @socket.request_pairing_code(phone, body["custom_code"])
+            phone = body["phone_number"] || body["phoneNumber"] || body["phone"]
+            raise ValidationError, "'phone_number' is required" if phone.nil? || phone.to_s.strip.empty?
+
+            custom_code = body["custom_code"] || body["custom_pairing_code"] || body["customPairingCode"] || body["customCode"] || body["code"]
+            result = @socket.request_pairing_code(phone, custom_code)
             json_response(res, 200, { ok: true, data: result })
           end
         else
@@ -216,6 +219,9 @@ module WhatsappWebRuby
         end
         @socket.ev.on(:connection_update) do |update|
           Thread.new { emit_webhook("connection.update", update) }
+        end
+        @socket.ev.on(:pairing_code) do |pairing|
+          Thread.new { emit_webhook("pairing.code", pairing) }
         end
       end
 

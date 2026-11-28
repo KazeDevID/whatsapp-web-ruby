@@ -18,14 +18,21 @@ when "server"
     opts.on("-a", "--auth DIR", String, "Auth folder") { |v| options[:auth] = v }
     opts.on("-m", "--mode MODE", String, "Socket mode (bridge|cloud_api|memory)") { |v| options[:mode] = v }
     opts.on("-k", "--api-key KEY", String, "Bearer API key") { |v| options[:api_key] = v }
+    opts.on("-n", "--phone PHONE", String, "Phone number for pairing code auth") { |v| options[:phone] = v }
+    opts.on("-c", "--pairing-code CODE", String, "Custom 8-character pairing code") { |v| options[:pairing_code] = v }
   end.parse!(ARGV)
 
   sock = WhatsappWebRuby.make_wa_socket(
     mode: options[:mode].to_sym,
     auth_folder: options[:auth],
+    phone_number: options[:phone] || ENV["WHATSAPP_PHONE_NUMBER"],
+    custom_pairing_code: options[:pairing_code] || ENV["WHATSAPP_PAIRING_CODE"],
     phone_number_id: ENV["WHATSAPP_PHONE_NUMBER_ID"],
     access_token: ENV["WHATSAPP_ACCESS_TOKEN"]
   )
+  sock.ev.on(:pairing_code) do |data|
+    puts "Pairing Code (#{data['phoneNumber']}): #{data['code']}"
+  end
   sock.connect
 
   puts "Starting whatsapp-web-ruby Automation Server on http://#{options[:host]}:#{options[:port]} (mode=#{options[:mode]})"
@@ -44,7 +51,7 @@ else
     whatsapp-web-ruby CLI v#{WhatsappWebRuby::VERSION}
 
     Commands:
-      whatsapp-web-ruby server [--port 4567] [--mode bridge|cloud_api|memory] [--api-key KEY]
+      whatsapp-web-ruby server [--port 4567] [--mode bridge|cloud_api|memory] [--api-key KEY] [--phone NUMBER] [--pairing-code CODE8]
       whatsapp-web-ruby preview < cloud_api_payload.json
       whatsapp-web-ruby version
   HELP

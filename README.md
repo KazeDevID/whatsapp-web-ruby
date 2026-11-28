@@ -67,9 +67,37 @@ end
 router.attach(sock)
 sock.connect
 
-# Optional Pairing Code instead of QR:
+# Optional Pairing Code (random or custom 8-character alphanumeric code):
 # puts sock.request_pairing_code("6281234567890")
+# puts sock.request_pairing_code("6281234567890", "KAZE2026")
 ```
+
+### Custom Code Pairing
+
+You can pair with your own custom 8-character alphanumeric code (e.g. `"KAZE2026"` or `"kaze-2026"`, automatically normalized to uppercase `"KAZE2026"`) either manually or automatically on `connect`:
+
+```ruby
+# Option 1: Auto-pair on connect when session is not yet registered
+sock = WhatsappWebRuby.make_wa_socket(
+  mode: :bridge,
+  auth_folder: "./auth_info",
+  phone_number: "6281234567890",
+  custom_pairing_code: "KAZE2026"
+)
+
+sock.ev.on(:pairing_code) do |info|
+  puts "Enter pairing code on WhatsApp (#{info["phoneNumber"]}): #{info["code"]}"
+end
+
+sock.connect
+
+# Option 2: Request on demand (positional, keyword, or camelCase alias)
+sock.request_pairing_code("6281234567890", "KAZE2026")
+sock.request_pairing_code("6281234567890", custom_pairing_code: "KAZE-2026")
+sock.requestPairingCode("6281234567890", "KAZE2026")
+```
+
+You can also pass `--phone 6281234567890 --pairing-code KAZE2026` to `whatsapp-web-ruby server` or call `POST /v1/session/pairing-code` with `{"phone_number":"6281234567890","custom_code":"KAZE2026"}`.
 
 ## Unrestricted Proto & Signal Stabilization (`signal-wwr`)
 

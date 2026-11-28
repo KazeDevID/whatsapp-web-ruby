@@ -3,7 +3,9 @@
 module WhatsappWebRuby
   # Core WhatsApp Multi-Device / Cloud API Socket mirroring `makeWASocket`.
   class Socket
-    attr_reader :ev, :adapter, :mode, :config
+    UNSPECIFIED_PAIRING_CODE = Object.new.freeze
+
+    attr_reader :ev, :adapter, :mode, :config, :pairing_code
 
     def initialize(config = {})
       @config = config.dup
@@ -14,6 +16,11 @@ module WhatsappWebRuby
       @retry_base_delay = @config.fetch(:retry_base_delay, 0.5).to_f
       @sent_ids_mutex = Mutex.new
       @sent_ids = []
+      @pairing_phone_number = @config[:phone_number] || @config[:pairing_phone_number] || @config[:pairing_phone]
+      raw_custom_code = @config[:custom_pairing_code] || @config[:custom_code]
+      raw_custom_code = @config[:pairing_code] if raw_custom_code.nil? && @config[:pairing_code].is_a?(String)
+      @custom_pairing_code = Utils::Jid.normalize_pairing_code(raw_custom_code)
+      @pairing_code = nil
     end
 
     def sent_by_me?(msg_id)
@@ -23,7 +30,10 @@ module WhatsappWebRuby
     end
 
     def connect
-      @adapter.connect(@ev)
+      init_result = @adapter.connect(@ev)
+      if should_auto_pair?(init_result)
+        request_pairing_code(@pairing_phone_number, @custom_pairing_code)
+      end
       self
     end
 
@@ -109,17 +119,33 @@ module WhatsappWebRuby
       res
     end
 
-    def request_pairing_code(phone_number, custom_code = nil)
-      clean = Utils::Jid.sanitize_whatsapp_number(phone_number)
+    def request_pairing_code(phone_number = nil, custom_code = UNSPECIFIED_PAIRING_CODE, **options)
+      if phone_number.is_a?(Hash)
+        options = phone_number.merge(options)
+        phone_number = options[:phone_number] || options[:phone] || options["phone_number"] || options["phone"]
+      end
+      if custom_code.is_a?(Hash)
+        options = custom_code.merge(options)
+        custom_code = UNSPECIFIED_PAIRING_CODE
+      end
+
+      phone_input = phone_number || options[:phone_number] || options[:phone] || options["phone_number"] || options["phone"] || @pairing_phone_number
+      clean = Utils::Jid.sanitize_whatsapp_number(phone_input)
       if clean.empty? || clean.length < 7 || clean.length > 15
         raise ValidationError, "Valid phone number (7-15 digits with country code) is required for pairing code"
       end
 
-      code_str = custom_code&.to_s&.strip
-      code_str = nil if code_str&.empty?
-      if code_str && code_str.length != 8
-        raise ValidationError, "Custom pairing code must be exactly 8 characters"
-      end
+      raw_code = if !custom_code.equal?(UNSPECIFIED_PAIRING_CODE)
+                   custom_code
+                 elsif options.key?(:custom_code) || options.key?(:custom_pairing_code) || options.key?(:code) ||
+                       options.key?("custom_code") || options.key?("custom_pairing_code") || options.key?("code")
+                   options[:custom_code] || options[:custom_pairing_code] || options[:code] ||
+                     options["custom_code"] || options["custom_pairing_code"] || options["code"]
+                 else
+                   @custom_pairing_code
+                 end
+
+      code_str = Utils::Jid.normalize_pairing_code(raw_code)
 
       unless @adapter.respond_to?(:request_pairing_code)
         raise ConfigurationError, "Pairing code is only supported in :bridge or :memory mode"
@@ -129,8 +155,14 @@ module WhatsappWebRuby
         raise ConnectionError, "Socket is not connected. Call sock.connect before requesting a pairing code"
       end
 
-      @adapter.request_pairing_code(clean, code_str)
+      result = @adapter.request_pairing_code(clean, code_str)
+      if result.is_a?(Hash)
+        @pairing_code = result["code"] || result[:code] || code_str
+        @ev.emit(:pairing_code, result)
+      end
+      result
     end
+    alias requestPairingCode request_pairing_code
 
     def send_presence_update(type, jid)
       return false unless @adapter.respond_to?(:send_presence_update)
@@ -210,6 +242,15 @@ module WhatsappWebRuby
     end
 
     private
+
+    def should_auto_pair?(init_result)
+      return false if @mode == :cloud_api
+      return false if @config[:use_pairing_code] == false || @config[:pairing_code] == false
+      return false if @pairing_phone_number.nil? || @pairing_phone_number.to_s.strip.empty?
+      return false if init_result.is_a?(Hash) && (init_result["registered"] == true || init_result[:registered] == true)
+
+      true
+    end
 
     def detect_mode(cfg)
       return :cloud_api if cfg[:phone_number_id] && cfg[:access_token]
