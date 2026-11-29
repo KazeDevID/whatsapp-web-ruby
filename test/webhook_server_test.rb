@@ -54,13 +54,13 @@ class WebhookServerTest < Minitest::Test
       "Content-Type" => "application/json",
       "Authorization" => "Bearer secret-key-123"
     })
-    p_req.body = JSON.generate({ phone_number: "081234567890", custom_code: "kaze-2026" })
+    p_req.body = JSON.generate({ phone_number: "081234567890", custom_code: "kaze-2126" })
     p_res = Net::HTTP.start(p_uri.host, p_uri.port) { |h| h.request(p_req) }
     assert_equal "200", p_res.code
     p_json = JSON.parse(p_res.body)
     assert_equal true, p_json["ok"]
     assert_equal "6281234567890", p_json.dig("data", "phoneNumber")
-    assert_equal "KAZE2026", p_json.dig("data", "code")
+    assert_equal "KAZE2126", p_json.dig("data", "code")
     assert_equal true, p_json.dig("data", "custom")
   ensure
     server&.stop

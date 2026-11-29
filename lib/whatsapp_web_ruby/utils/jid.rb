@@ -23,9 +23,12 @@ module WhatsappWebRuby
         clean
       end
 
+      PAIRING_CODE_REGEX = /\A[1-9A-HJ-NP-TV-Z]{8}\z/.freeze
+
       # Normalizes and validates an optional custom 8-character WhatsApp pairing code.
-      # Strips whitespace and hyphens (e.g. "kaze-2026" -> "KAZE2026"), uppercases,
-      # and ensures the result is exactly 8 ASCII alphanumeric characters (A-Z, 0-9).
+      # Strips whitespace and hyphens (e.g. "kaze-2126" -> "KAZE2126"), uppercases,
+      # and ensures all 8 characters belong to WhatsApp's Crockford pairing alphabet
+      # (1-9 and A-Z excluding 0, I, O, U).
       def normalize_pairing_code(custom_code)
         return nil if custom_code.nil?
 
@@ -34,7 +37,11 @@ module WhatsappWebRuby
 
         normalized = str.gsub(/[\s-]+/, "").upcase
         unless normalized.match?(/\A[A-Z0-9]{8}\z/)
-          raise ValidationError, "Custom pairing code must be exactly 8 alphanumeric characters (A-Z, 0-9)"
+          raise ValidationError, "Custom pairing code must be exactly 8 alphanumeric characters"
+        end
+
+        unless normalized.match?(PAIRING_CODE_REGEX)
+          raise ValidationError, "Custom pairing code cannot contain 0, I, O, or U (WhatsApp allows 1-9 and A-Z excluding I, O, U; e.g. KAZE2126)"
         end
 
         normalized
